@@ -412,6 +412,52 @@ static char *test_cue_cdtext_get(void)
 	return NULL;
 }
 
+/* duplicate INDEX overwrote the time but not the derived length/pre-gap;
+ * INDEX 00 after INDEX 01 derived no pre-gap at all */
+static char *test_duplicate_and_reordered_index(void)
+{
+	Cd *cd = cue_parse_string(HDR
+		"INDEX 01 01:00:00\nINDEX 00 00:30:00\n");
+	mu_assert("reordered index: parse failed", cd != NULL);
+	Track *t = cd_get_track(cd, 1);
+	mu_assert("reordered index: zero_pre",
+		  track_get_zero_pre(t) == MSF_TO_F(0, 30, 0));
+	cd_delete(cd);
+
+	cd = cue_parse_string(
+		"FILE \"a.wav\" WAVE\n"
+		"TRACK 01 AUDIO\nINDEX 01 00:00:00\n"
+		"TRACK 02 AUDIO\nINDEX 01 01:00:00\nINDEX 01 02:00:00\n"
+		"TRACK 03 AUDIO\nINDEX 01 03:00:00\n");
+	mu_assert("duplicate index 01: parse failed", cd != NULL);
+	mu_assert("duplicate index 01: track 1 length",
+		  track_get_length(cd_get_track(cd, 1)) == MSF_TO_F(1, 0, 0));
+	mu_assert("duplicate index 01: track 2 start",
+		  track_get_start(cd_get_track(cd, 2)) == MSF_TO_F(1, 0, 0));
+	mu_assert("duplicate index 01: track 2 length",
+		  track_get_length(cd_get_track(cd, 2)) == MSF_TO_F(2, 0, 0));
+	cd_delete(cd);
+
+	cd = cue_parse_string(HDR
+		"INDEX 00 00:30:00\nINDEX 01 01:00:00\nINDEX 00 00:00:00\n");
+	mu_assert("duplicate index 00: parse failed", cd != NULL);
+	t = cd_get_track(cd, 1);
+	mu_assert("duplicate index 00: index kept",
+		  track_get_index(t, 0) == MSF_TO_F(0, 30, 0));
+	mu_assert("duplicate index 00: zero_pre",
+		  track_get_zero_pre(t) == MSF_TO_F(0, 30, 0));
+	cd_delete(cd);
+
+	/* an explicit PREGAP is not overwritten by INDEX 00/01 */
+	cd = cue_parse_string(HDR
+		"PREGAP 00:02:00\nINDEX 00 00:30:00\nINDEX 01 01:00:00\n");
+	mu_assert("pregap: parse failed", cd != NULL);
+	mu_assert("pregap: zero_pre kept",
+		  track_get_zero_pre(cd_get_track(cd, 1)) == MSF_TO_F(0, 2, 0));
+	cd_delete(cd);
+	return NULL;
+}
+
 static char *run_tests(void)
 {
 	mu_run_test(test_replaygain_overflow);
@@ -431,6 +477,7 @@ static char *run_tests(void)
 	mu_run_test(test_long_times);
 	mu_run_test(test_no_negative_lengths);
 	mu_run_test(test_cue_cdtext_get);
+	mu_run_test(test_duplicate_and_reordered_index);
 	return NULL;
 }
 
