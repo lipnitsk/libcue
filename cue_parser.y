@@ -259,6 +259,15 @@ track_statement
 			yyerror(scanner, st, "invalid index number");
 		} else if ($3 < 0) {
 			yyerror(scanner, st, "invalid index time");
+		} else if (track_get_index(st->track, (int)$2) != -1) {
+			/*
+			 * A repeated INDEX would overwrite the stored time
+			 * while the previous track's length and this track's
+			 * pre-gap were already derived from the first one,
+			 * leaving start/length/index mutually inconsistent.
+			 * Keep the first occurrence.
+			 */
+			yyerror(scanner, st, "duplicate index number");
 		} else {
 			if (st->file_in_track && NULL != st->new_filename)
 				use_new_file_for_track(st);
@@ -280,12 +289,22 @@ track_statement
 			if (1 == $2) {
 				/* INDEX 01 */
 				track_set_start(st->track, $3);
+			}
 
-				long idx00 = track_get_index(st->track, 0);
+			/*
+			 * Derive the pre-gap from INDEX 00/01 in whichever
+			 * order they appear, unless PREGAP already set it.
+			 * INDEX 00 past INDEX 01 is not a pre-gap.
+			 */
+			if (track_get_zero_pre(st->track) == -1) {
+				long idx00 = (0 == $2) ? $3
+					: track_get_index(st->track, 0);
+				long idx01 = (1 == $2) ? $3
+					: track_get_index(st->track, 1);
 
-				/* INDEX 00 past INDEX 01 is not a pre-gap */
-				if (idx00 != -1 && $3 != 0 && $3 >= idx00)
-					track_set_zero_pre(st->track, $3 - idx00);
+				if (idx00 != -1 && idx01 != -1 && idx01 >= idx00)
+					track_set_zero_pre(st->track,
+						idx01 - idx00);
 			}
 
 			track_set_index(st->track, (int)$2, $3);
